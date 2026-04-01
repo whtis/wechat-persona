@@ -1,0 +1,9 @@
+# 核心依赖（均为标准库，无需安装）
+# sqlite3
+# json
+# re
+# collections
+
+# 可选：LLM 分析（风格分析 + Persona 生成）
+anthropic>=0.40.0
+openai>=1.0.0

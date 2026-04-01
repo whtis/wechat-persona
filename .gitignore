@@ -1,0 +1,30 @@
+# 聊天数据（隐私敏感）
+contacts/*/
+data/
+
+# 环境变量和 API keys
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 自定义屏蔽词
+blocked_words.txt
