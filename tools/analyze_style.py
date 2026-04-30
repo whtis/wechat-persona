@@ -97,13 +97,16 @@ def extract_emoji(text: str) -> list[str]:
     emojis = []
 
     # Unicode emoji
+    # 上界故意停在 CJK 起点（U+4E00）之前，
+    # 否则会把所有汉字、韩文音节都误判为 emoji。
     emoji_pattern = re.compile(
         "[\U0001F600-\U0001F64F"  # 表情符号
         "\U0001F300-\U0001F5FF"   # 符号和象形
         "\U0001F680-\U0001F6FF"   # 交通和地图
         "\U0001F1E0-\U0001F1FF"   # 旗帜
-        "\U00002702-\U000027B0"
-        "\U000024C2-\U0001F251"
+        "\U00002700-\U000027BF"   # Dingbats
+        "\U000024C2-\U00002BFF"   # Enclosed Alphanumerics + Misc Symbols (☀ ⚡ ⭐ 等)
+        "\U0001F100-\U0001F2FF"   # Enclosed Alphanumeric/Ideographic Supplement
         "\U0001F900-\U0001F9FF"   # 补充表情
         "\U0001FA00-\U0001FA6F"
         "\U0001FA70-\U0001FAFF"
