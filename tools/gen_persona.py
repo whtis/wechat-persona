@@ -16,6 +16,8 @@ Persona 生成器
 - meta.json — 元数据
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os

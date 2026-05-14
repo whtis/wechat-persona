@@ -12,6 +12,8 @@
 - data/{contact_id}/messages.jsonl — 按联系人分组的消息
 """
 
+from __future__ import annotations
+
 import argparse
 import csv
 import json

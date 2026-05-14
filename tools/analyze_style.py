@@ -12,6 +12,8 @@
 - examples.json — 精选典型对话（Top 50）
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import math

@@ -9,6 +9,8 @@
 - 确认后输出 contact_id
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys
