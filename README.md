@@ -15,6 +15,19 @@
 3. 运行 `python tools/select_contact.py` 选择联系人
 4. 运行 `python tools/gen_persona.py --contact <联系人>` 生成 Agent
 
+## 隐私过滤
+
+发送给 LLM 之前，`privacy_filter.py` 会自动把手机号、身份证、银行卡、邮箱、地址替换为占位符。
+
+如果还想屏蔽真实姓名、公司代号等内置正则覆盖不到的内容，复制示例文件并按需修改：
+
+```bash
+cp blocked_words.example.txt blocked_words.txt
+# 一行一个词；# 开头是注释
+```
+
+`blocked_words.txt` 已在 `.gitignore` 中忽略，不会被提交。命中后整词替换为 `[已屏蔽]`，统计写入 `data/<contact>/filter_stats.json`。
+
 ## 项目结构
 
 ```
