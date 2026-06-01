@@ -11,9 +11,27 @@
 ## 快速开始
 
 1. 用 WeFlow / wechat-decrypt 导出微信聊天记录（需要微信 4.0+ 桌面版在线）
-2. 运行 `python tools/import_chat.py --db <解密后的数据库路径>`
+2. 运行 `python tools/import_chat.py --db <解密后的数据库路径>` 导入数据
+   - 支持的格式：`--db`（SQLite）、`--json`、`--txt`、`--csv`，或 `--auto` 自动识别
 3. 运行 `python tools/select_contact.py` 选择联系人
 4. 运行 `python tools/gen_persona.py --contact <联系人>` 生成 Agent
+
+### CSV 列名约定（`--csv`）
+
+列名大小写不敏感，支持中英文：
+
+| 内部字段 | 接受的列名 |
+|---------|-----------|
+| 内容（必需） | `content` / `message` / `text` / `内容` / `Content` / `StrContent` |
+| 时间（必需） | `timestamp` / `createTime` / `time` / `时间` / `CreateTime` |
+| 联系人 | `talker` / `sender` / `contact` / `UserName` / `StrTalker` / `联系人` |
+| 是否本人 | `is_sender` / `isSender` / `direction` / `方向`（值：1/0、true/false、我/对方）|
+| 昵称 | `nickname` / `nickName` / `昵称` |
+| 备注 | `remark` / `备注` |
+| 消息类型 | `type` / `msgType` / `类型`（默认按文本处理）|
+
+时间列同时接受 Unix 时间戳（秒或毫秒）和 `YYYY-MM-DD HH:MM:SS` 等常见格式。
+如果 CSV 没有联系人列，文件名（去掉后缀）会被当作联系人 ID。
 
 ## 项目结构
 

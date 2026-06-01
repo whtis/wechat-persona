@@ -2,10 +2,11 @@
 """
 微信聊天记录导入工具
 
-支持三种数据源格式：
+支持四种数据源格式：
 1. wechat-decrypt 解密后的 SQLite 数据库（MSG + Contact 表）
 2. WeFlow 导出的 JSON 文件
 3. WechatExporter 导出的 TXT 文件
+4. 通用 CSV 文件（列名灵活，支持中英文表头）
 
 输出：
 - data/contacts_index.json — 联系人索引
@@ -310,6 +311,172 @@ def import_from_json(json_path: str, append: bool = False) -> dict:
 
 
 # ============================================================
+# 格式 4: 通用 CSV
+# ============================================================
+
+# CSV 列名别名表：兼容中英文常见命名
+CSV_COLUMN_ALIASES = {
+    "talker": ["talker", "sender", "contact", "联系人", "对方",
+               "UserName", "username", "StrTalker", "strTalker"],
+    "content": ["content", "message", "text", "msg",
+                "内容", "消息", "Content", "StrContent"],
+    "timestamp": ["timestamp", "createTime", "create_time", "time",
+                  "时间", "日期", "CreateTime"],
+    "is_sender": ["is_sender", "isSender", "IsSender", "direction", "方向"],
+    "nickname": ["nickname", "nickName", "NickName", "昵称"],
+    "remark": ["remark", "Remark", "备注"],
+    "msg_type": ["type", "msgType", "msg_type", "Type", "类型"],
+}
+
+
+def _resolve_csv_columns(fieldnames: list) -> dict:
+    """把 CSV 表头映射到内部规范字段名（大小写不敏感）"""
+    resolved = {}
+    lower_lookup = {f.lower(): f for f in fieldnames if f}
+    for canonical, aliases in CSV_COLUMN_ALIASES.items():
+        for alias in aliases:
+            if alias in fieldnames:
+                resolved[canonical] = alias
+                break
+            if alias.lower() in lower_lookup:
+                resolved[canonical] = lower_lookup[alias.lower()]
+                break
+    return resolved
+
+
+def _parse_csv_timestamp(value) -> int:
+    """把 CSV 时间单元格解析成 Unix 秒；解析失败返回 None"""
+    if value is None:
+        return None
+    s = str(value).strip()
+    if not s:
+        return None
+
+    # 纯数字：Unix 时间戳（秒或毫秒）
+    try:
+        n = int(float(s))
+        # 大于 10^11 视为毫秒（约公元 5138 年才会到这个秒数）
+        if n > 10_000_000_000:
+            n //= 1000
+        if n > 0:
+            return n
+    except (ValueError, TypeError):
+        pass
+
+    # 常见日期时间格式
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M",
+                "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M",
+                "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%SZ"):
+        try:
+            return int(datetime.strptime(s, fmt).timestamp())
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_is_sender(value) -> int:
+    """把 is_sender 单元格解析成 0/1；支持 1/0、true/false、我/对方等"""
+    if value is None:
+        return 0
+    s = str(value).strip().lower()
+    if s in ("1", "true", "yes", "self", "me", "我", "本人"):
+        return 1
+    return 0
+
+
+def import_from_csv(csv_path: str, append: bool = False) -> dict:
+    """
+    从 CSV 文件导入聊天记录
+
+    必需列：内容列 + 时间列（列名见 CSV_COLUMN_ALIASES）
+    可选列：talker（缺失时用文件名作为联系人 ID）、is_sender、
+            nickname、remark、msg_type
+    时间列支持 Unix 时间戳（秒/毫秒）和 "YYYY-MM-DD HH:MM:SS" 等格式
+    """
+    csv_path = Path(csv_path)
+    if not csv_path.exists():
+        print(f"❌ CSV 文件不存在: {csv_path}")
+        sys.exit(1)
+
+    messages_by_contact = {}
+    contacts = {}
+
+    # 无 talker 列时使用文件名作为联系人 ID
+    default_contact_id = _slugify(csv_path.stem)
+
+    # utf-8-sig 自动剥离 Excel 导出的 BOM
+    with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        if not reader.fieldnames:
+            print(f"❌ CSV 文件为空或无表头: {csv_path}")
+            sys.exit(1)
+
+        cols = _resolve_csv_columns(reader.fieldnames)
+        print(f"📋 CSV 表头: {', '.join(reader.fieldnames)}")
+        print(f"📋 字段映射: {cols}")
+
+        if "content" not in cols or "timestamp" not in cols:
+            print(f"❌ CSV 必须包含内容列和时间列")
+            sys.exit(1)
+
+        skipped_non_text = 0
+        skipped_no_time = 0
+        for row in reader:
+            content = (row.get(cols["content"]) or "").strip()
+            if not content:
+                continue
+
+            ts = _parse_csv_timestamp(row.get(cols["timestamp"]))
+            if ts is None:
+                skipped_no_time += 1
+                continue
+
+            if "talker" in cols:
+                talker = (row.get(cols["talker"]) or "").strip() or default_contact_id
+            else:
+                talker = default_contact_id
+
+            # 过滤群聊/系统账号
+            if "@chatroom" in str(talker):
+                continue
+            if str(talker).startswith("weixin") or str(talker).startswith("fmessage"):
+                continue
+
+            is_sender = _parse_is_sender(row.get(cols["is_sender"])) if "is_sender" in cols else 0
+
+            # 消息类型：默认文本；显式指明 emoji/表情 也接受；其他类型跳过
+            msg_type_label = "text"
+            if "msg_type" in cols:
+                raw_type = (row.get(cols["msg_type"]) or "").strip().lower()
+                if raw_type in ("47", "emoji", "表情"):
+                    msg_type_label = "emoji"
+                elif raw_type and raw_type not in ("1", "text", "文本", ""):
+                    skipped_non_text += 1
+                    continue
+
+            if talker not in contacts:
+                nickname = (row.get(cols["nickname"]) or "").strip() if "nickname" in cols else ""
+                remark = (row.get(cols["remark"]) or "").strip() if "remark" in cols else ""
+                contacts[talker] = {"nickname": nickname, "remark": remark}
+
+            messages_by_contact.setdefault(talker, []).append({
+                "timestamp": ts,
+                "is_sender": is_sender,
+                "content": content,
+                "msg_type": msg_type_label,
+            })
+
+    total = sum(len(msgs) for msgs in messages_by_contact.values())
+    print(f"💬 共提取 {total} 条消息，涉及 {len(messages_by_contact)} 个联系人")
+    if skipped_no_time:
+        print(f"   ⚠️ 跳过 {skipped_no_time} 行：时间无法解析")
+    if skipped_non_text:
+        print(f"   ⚠️ 跳过 {skipped_non_text} 行：非文本/表情消息")
+
+    return _save_messages(messages_by_contact, contacts, append)
+
+
+# ============================================================
 # 格式 3: WechatExporter 导出的 TXT
 # ============================================================
 
@@ -522,7 +689,7 @@ def detect_format(path: str) -> str:
     elif suffix in (".txt", ".text"):
         return "txt"
     elif suffix == ".csv":
-        return "json"  # CSV 当 JSON 处理
+        return "csv"
     else:
         # 尝试判断是否为 SQLite
         try:
@@ -544,17 +711,20 @@ def main():
   --db <path>     wechat-decrypt 解密后的 SQLite 数据库
   --json <path>   WeFlow 导出的 JSON 文件
   --txt <path>    WechatExporter 导出的 TXT 文件
+  --csv <path>    通用 CSV 文件（列名灵活，支持中英文表头）
   --auto <path>   自动检测格式
 
 示例:
   python tools/import_chat.py --db ~/decrypted.db
   python tools/import_chat.py --json ~/weflow_export.json
+  python tools/import_chat.py --csv ~/export.csv
   python tools/import_chat.py --auto ~/export_file --append
         """,
     )
     parser.add_argument("--db", help="SQLite 数据库路径")
     parser.add_argument("--json", help="JSON 文件路径")
     parser.add_argument("--txt", help="TXT 文件路径")
+    parser.add_argument("--csv", help="CSV 文件路径")
     parser.add_argument("--auto", help="自动检测格式的文件路径")
     parser.add_argument("--append", action="store_true", help="追加模式：保留已有数据，仅添加新消息")
 
@@ -566,6 +736,8 @@ def main():
         import_from_json(args.json, args.append)
     elif args.txt:
         import_from_txt(args.txt, args.append)
+    elif args.csv:
+        import_from_csv(args.csv, args.append)
     elif args.auto:
         fmt = detect_format(args.auto)
         print(f"🔍 检测到格式: {fmt}")
@@ -575,9 +747,11 @@ def main():
             import_from_json(args.auto, args.append)
         elif fmt == "txt":
             import_from_txt(args.auto, args.append)
+        elif fmt == "csv":
+            import_from_csv(args.auto, args.append)
         else:
             print(f"❌ 无法识别文件格式: {args.auto}")
-            print("   请使用 --db / --json / --txt 明确指定格式")
+            print("   请使用 --db / --json / --txt / --csv 明确指定格式")
             sys.exit(1)
     else:
         parser.print_help()

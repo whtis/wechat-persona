@@ -18,7 +18,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from tools.import_chat import import_from_sqlite, import_from_json, import_from_txt, detect_format
+from tools.import_chat import import_from_sqlite, import_from_json, import_from_txt, import_from_csv, detect_format
 from tools.select_contact import select_contact_interactive, load_contacts_index, search_contacts
 from tools.privacy_filter import filter_contact_messages
 from tools.analyze_style import analyze
@@ -43,6 +43,7 @@ def main():
     source_group.add_argument("--db", help="SQLite 数据库路径")
     source_group.add_argument("--json", help="JSON 文件路径")
     source_group.add_argument("--txt", help="TXT 文件路径")
+    source_group.add_argument("--csv", help="CSV 文件路径")
     source_group.add_argument("--auto", help="自动检测格式")
     source_group.add_argument("--skip-import", action="store_true",
                               help="跳过导入（使用已有数据）")
@@ -90,6 +91,8 @@ def main():
             import_from_json(args.json, args.append)
         elif args.txt:
             import_from_txt(args.txt, args.append)
+        elif args.csv:
+            import_from_csv(args.csv, args.append)
         elif args.auto:
             fmt = detect_format(args.auto)
             if fmt == "sqlite":
@@ -98,6 +101,8 @@ def main():
                 import_from_json(args.auto, args.append)
             elif fmt == "txt":
                 import_from_txt(args.auto, args.append)
+            elif fmt == "csv":
+                import_from_csv(args.auto, args.append)
             else:
                 print(f"❌ 无法识别文件格式: {args.auto}")
                 sys.exit(1)
