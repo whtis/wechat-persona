@@ -92,6 +92,20 @@ def tokenize_chinese(text: str) -> list[str]:
     return tokens
 
 
+# privacy_filter.py 注入的 PII 占位符，形如 [手机号]。
+# 它们会被下面的方括号表情正则误抓，最终污染 top_emojis 和 style_report.md
+# （会出现"他常用的表情是 [手机号]" 之类的输出），需要在抽取阶段排除。
+# 同步源：tools/privacy_filter.py 的 PII_PATTERNS 与 blocked_word 占位符。
+_PII_PLACEHOLDERS = frozenset({
+    "[手机号]",
+    "[身份证]",
+    "[银行卡]",
+    "[邮箱]",
+    "[地址]",
+    "[已屏蔽]",
+})
+
+
 def extract_emoji(text: str) -> list[str]:
     """提取消息中的 emoji 和表情标记"""
     emojis = []
@@ -113,7 +127,10 @@ def extract_emoji(text: str) -> list[str]:
     emojis.extend(emoji_pattern.findall(text))
 
     # 方括号表情 [微笑] [捂脸]
-    bracket_emojis = re.findall(r"\[[\u4e00-\u9fff\w]+\]", text)
+    bracket_emojis = [
+        e for e in re.findall(r"\[[\u4e00-\u9fff\w]+\]", text)
+        if e not in _PII_PLACEHOLDERS
+    ]
     emojis.extend(bracket_emojis)
 
     return emojis
